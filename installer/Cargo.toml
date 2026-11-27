@@ -1,0 +1,23 @@
+[package]
+name = "material-list-setup"
+version = "1.1.0"
+edition = "2024"
+description = "Installer for Material List"
+
+[[bin]]
+name = "setup"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0.105"
+dirs = "7.0.0"
+eframe = { version = "0.37.0", default-features = false, features = ["default_fonts", "glow"] }
+flate2 = "1.1.11"
+image = { version = "0.25.10", default-features = false, features = ["png", "ico"] }
+mslnk = "0.1.8"
+rfd = "0.18.0"
+winreg = "0.56.0"
+
+[build-dependencies]
+flate2 = "1.1.11"
+winresource = "0.1.34"

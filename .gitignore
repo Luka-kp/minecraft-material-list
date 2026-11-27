@@ -1,0 +1,7 @@
+/target
+/target-test
+/dist
+
+# Built programs go in GitHub Releases, not the repository
+*.exe
+*.tmp

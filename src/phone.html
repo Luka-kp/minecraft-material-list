@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#17191d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Materials">
+<title>Material List</title>
+<style>
+  :root {
+    --bg: #17191d; --panel: #1e2126; --row: #25292f; --hover: #2d3239; --slot: #2a2e35;
+    --border: #343941; --text: #e8eaed; --weak: #9aa1ab; --accent: #6cc349; --accent-dark: #3c8527;
+    --danger: #ff8a80;
+    --top: env(safe-area-inset-top, 0px); --bottom: env(safe-area-inset-bottom, 0px);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body {
+    font: 15px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+    min-height: 100vh; min-height: 100dvh;
+    -webkit-text-size-adjust: 100%; overscroll-behavior-y: none;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  button { touch-action: manipulation; cursor: pointer; }
+  .hidden { display: none !important; }
+
+  /* ---------- top bar ---------- */
+  header {
+    position: sticky; top: 0; z-index: 5; background: var(--bg);
+    padding: calc(var(--top) + 10px) 14px 10px; border-bottom: 1px solid var(--border);
+  }
+  .bar1 { display: flex; align-items: center; gap: 8px; }
+  .listbtn {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; text-align: left;
+    background: none; border: 0; padding: 4px 0;
+  }
+  .listbtn .t { font-weight: 700; font-size: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .listbtn .caret { color: var(--weak); flex: none; font-size: 13px; }
+  .iconbtn {
+    flex: none; width: 38px; height: 38px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--row); display: grid; place-items: center; font-size: 18px; line-height: 1;
+  }
+  .dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px #6cc34922; }
+  .dot.off { background: #e0a040; box-shadow: 0 0 0 3px #e0a04022; }
+  .bar2 { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+  .pct { font-weight: 700; font-size: 17px; color: var(--accent); min-width: 44px; font-variant-numeric: tabular-nums; }
+  .track { flex: 1; height: 8px; border-radius: 4px; background: var(--border); overflow: hidden; }
+  .track > i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 4px; transition: width .25s; }
+  .bar3 { display: flex; gap: 8px; margin-top: 10px; }
+  .search {
+    flex: 1; min-width: 0; height: 38px; border-radius: 10px; border: 1px solid var(--border);
+    background: #121417; padding: 0 12px; font-size: 16px; /* 16px stops iOS zooming in */
+  }
+  .search::placeholder { color: #6f7680; }
+  .search:focus { outline: none; border-color: var(--accent-dark); }
+  .chip {
+    flex: none; height: 38px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--row); font-size: 14px; white-space: nowrap;
+  }
+  .chip.on { background: #2a3a26; border-color: var(--accent-dark); color: var(--accent); }
+
+  #offline {
+    position: sticky; z-index: 4; top: 0; margin: 0; padding: 8px 14px; font-size: 13px;
+    background: #3a2f1c; color: #f3d39a; text-align: center;
+  }
+
+  /* ---------- list ---------- */
+  main { padding: 10px 10px calc(var(--bottom) + 64px); }
+  #items.list { display: flex; flex-direction: column; gap: 6px; }
+  .row {
+    position: relative; display: flex; align-items: center; gap: 10px; min-height: 58px;
+    padding: 8px 10px 10px 10px; background: var(--row); border-radius: 10px;
+    user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; overflow: hidden;
+  }
+  .row:active { background: var(--hover); }
+  .check {
+    flex: none; width: 24px; height: 24px; border-radius: 6px; border: 2px solid #59606a;
+    display: grid; place-items: center;
+  }
+  .done .check { background: var(--accent); border-color: var(--accent); }
+  .done .check::after {
+    content: ""; width: 11px; height: 6px; border: solid #10210b; border-width: 0 0 3px 3px;
+    transform: translateY(-2px) rotate(-45deg);
+  }
+  .ic { flex: none; width: 40px; height: 40px; object-fit: contain; image-rendering: auto; pointer-events: none; }
+  .ph { flex: none; width: 40px; height: 40px; display: grid; place-items: center; }
+  .ph::after { content: ""; width: 24px; height: 24px; border-radius: 4px; background: var(--border); }
+  .done .ic { opacity: .45; }
+  .txt { flex: 1; min-width: 0; }
+  .nm { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .done .nm { color: var(--weak); text-decoration: line-through; text-decoration-color: #6f7680; }
+  .dt { font-size: 12.5px; color: var(--weak); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .cnt {
+    flex: none; min-width: 64px; height: 40px; padding: 0 10px; border-radius: 9px;
+    border: 1px solid var(--border); background: #1b1e23; text-align: right; line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+  }
+  .cnt b { display: block; font-size: 15px; }
+  .cnt span { display: block; font-size: 11px; color: var(--weak); }
+  .rowbar { position: absolute; left: 10px; right: 10px; bottom: 3px; height: 3px; border-radius: 2px; overflow: hidden; }
+  .rowbar > i { display: block; height: 100%; width: 0; background: var(--accent); }
+  .done .rowbar > i { background: var(--accent-dark); }
+
+  /* ---------- grid ---------- */
+  #items.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); gap: 6px; }
+  .slot {
+    position: relative; aspect-ratio: 1; background: var(--slot); border: 1px solid var(--border);
+    border-radius: 8px; display: grid; place-items: center;
+    user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  }
+  .slot .ic, .slot .ph { width: 62%; height: 62%; }
+  .slot .badge {
+    position: absolute; right: 5px; bottom: 3px; font-weight: 700; font-size: 15px;
+    text-shadow: 1.5px 1.5px 0 #000c; font-variant-numeric: tabular-nums;
+  }
+  .slot.done { background: #2b3a2a; }
+  .slot.done .badge { color: var(--weak); }
+  .slot .check { position: absolute; left: 4px; top: 4px; width: 18px; height: 18px; border: 0; display: none; }
+  .slot.done .check { display: grid; }
+  .slot.done .check::after { width: 8px; height: 4px; border-width: 0 0 2.5px 2.5px; }
+  .slot .mini { position: absolute; left: 6px; right: 6px; bottom: 3px; height: 3px; border-radius: 2px; overflow: hidden; }
+  .slot .mini > i { display: block; height: 100%; background: var(--accent); }
+
+  /* ---------- footer ---------- */
+  footer {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; background: var(--panel);
+    border-top: 1px solid var(--border); padding: 9px 14px calc(var(--bottom) + 9px);
+    font-size: 13px; color: var(--weak); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  footer b { color: var(--text); }
+
+  /* ---------- messages ---------- */
+  .msg { padding: 18vh 28px 0; text-align: center; color: var(--weak); }
+  .msg h2 { color: var(--text); font-size: 20px; margin: 0 0 8px; }
+  .msg p { margin: 0 auto 10px; max-width: 340px; }
+  .msg .lists { margin-top: 18px; text-align: left; }
+
+  /* ---------- sheets ---------- */
+  .backdrop { position: fixed; inset: 0; z-index: 20; background: #0009; opacity: 0; pointer-events: none; transition: opacity .2s; }
+  .backdrop.show { opacity: 1; pointer-events: auto; }
+  .sheet {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 21; max-height: 85vh; overflow-y: auto;
+    background: var(--panel); border-radius: 16px 16px 0 0; border-top: 1px solid var(--border);
+    padding: 8px 16px calc(var(--bottom) + 16px); transform: translateY(105%); transition: transform .22s ease-out;
+  }
+  .sheet.show { transform: none; }
+  .grab { width: 38px; height: 5px; border-radius: 3px; background: #4a505a; margin: 0 auto 12px; }
+  .sheet h3 { margin: 4px 0 12px; font-size: 17px; }
+  .entry {
+    display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 10px;
+    padding: 10px 10px 12px; margin-bottom: 2px;
+  }
+  .entry.cur { background: #2a3a26; }
+  .entry .n { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .entry .s { font-size: 12.5px; color: var(--weak); margin: 2px 0 6px; }
+  .entry .track { height: 4px; }
+  .item-head { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; }
+  .item-head .ic, .item-head .ph { width: 56px; height: 56px; }
+  .item-head .nm { font-size: 18px; white-space: normal; }
+  .item-head .dt { white-space: normal; }
+  .have { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+  .have input {
+    flex: 1; min-width: 0; height: 48px; text-align: center; font-size: 22px; font-weight: 700;
+    border-radius: 12px; border: 1px solid var(--border); background: #121417; font-variant-numeric: tabular-nums;
+  }
+  .have input:focus { outline: none; border-color: var(--accent-dark); }
+  .have .of { color: var(--weak); font-size: 15px; white-space: nowrap; }
+  .btns { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+  .btns.two { grid-template-columns: 1fr 1fr; }
+  .btn {
+    height: 44px; border-radius: 11px; border: 1px solid var(--border); background: var(--row);
+    font-size: 14.5px; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .btn:active { background: var(--hover); }
+  .btn.primary { background: var(--accent-dark); border-color: var(--accent-dark); color: #fff; font-weight: 650; }
+  .btn.danger { color: var(--danger); }
+  .opt { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 2px; border-bottom: 1px solid var(--border); }
+  .opt:last-of-type { border-bottom: 0; }
+  .opt .l small { display: block; color: var(--weak); font-size: 12.5px; }
+  .opt select {
+    height: 38px; border-radius: 10px; border: 1px solid var(--border); background: var(--row); padding: 0 8px; max-width: 55%;
+  }
+  .switch { position: relative; flex: none; width: 50px; height: 30px; border-radius: 15px; background: #474d56; border: 0; transition: background .2s; }
+  .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .2s; }
+  .switch.on { background: var(--accent); }
+  .switch.on::after { transform: translateX(20px); }
+  .hint { font-size: 12.5px; color: var(--weak); margin: 14px 2px 4px; }
+  #toast {
+    position: fixed; left: 50%; bottom: calc(var(--bottom) + 60px); z-index: 30; transform: translateX(-50%);
+    background: #2b3037; border: 1px solid var(--accent-dark); border-radius: 10px; padding: 9px 14px;
+    font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: nowrap;
+  }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<header id="top" class="hidden">
+  <div class="bar1">
+    <button class="listbtn" id="listbtn" aria-label="Switch list"><span class="t" id="title">Material list</span><span class="caret">&#9660;</span></button>
+    <span class="dot" id="dot" title="Connected to your PC"></span>
+    <button class="iconbtn" id="viewbtn" aria-label="Switch view">&#9638;</button>
+    <button class="iconbtn" id="menubtn" aria-label="Menu">&#8943;</button>
+  </div>
+  <div class="bar2"><span class="pct" id="pct">0%</span><div class="track"><i id="pbar"></i></div></div>
+  <div class="bar3">
+    <input class="search" id="search" type="search" placeholder="Search items…" autocomplete="off" enterkeyhint="search">
+    <button class="chip" id="hidebtn">Hide done</button>
+  </div>
+</header>
+<p id="offline" class="hidden">Can't reach your PC — is Material List still open? Retrying…</p>
+<main>
+  <div id="msg" class="msg hidden"></div>
+  <div id="items" class="list"></div>
+</main>
+<footer id="foot" class="hidden"></footer>
+
+<div class="backdrop" id="backdrop"></div>
+
+<div class="sheet" id="sheet-lists" role="dialog" aria-label="Your lists">
+  <div class="grab"></div>
+  <h3>Your lists</h3>
+  <div id="lists"></div>
+  <p class="hint">Picking a list here opens it on your PC too. Add new lists on the PC.</p>
+</div>
+
+<div class="sheet" id="sheet-item" role="dialog" aria-label="Item">
+  <div class="grab"></div>
+  <div class="item-head"><span id="it-icon"></span><div class="txt"><div class="nm" id="it-name"></div><div class="dt" id="it-detail"></div></div></div>
+  <div class="have">
+    <button class="btn" id="it-minus" style="width:52px">&minus;1</button>
+    <input id="it-have" type="number" inputmode="numeric" min="0" enterkeyhint="done" aria-label="How many you have">
+    <button class="btn" id="it-plus" style="width:52px">+1</button>
+    <span class="of" id="it-of"></span>
+  </div>
+  <div class="btns">
+    <button class="btn" id="it-mstack"></button>
+    <button class="btn" id="it-pstack"></button>
+    <button class="btn" id="it-pshulker"></button>
+  </div>
+  <div class="btns two">
+    <button class="btn" id="it-clear">Clear count</button>
+    <button class="btn" id="it-all">Have all</button>
+  </div>
+  <button class="btn primary" id="it-toggle" style="width:100%"></button>
+</div>
+
+<div class="sheet" id="sheet-menu" role="dialog" aria-label="Menu">
+  <div class="grab"></div>
+  <div class="opt">
+    <div class="l">Overlay on PC<small id="hk">Same as the hotkey in game</small></div>
+    <button class="switch" id="ovl" aria-label="Overlay on PC"></button>
+  </div>
+  <div class="opt">
+    <div class="l">Sort</div>
+    <select id="sort">
+      <option value="count_desc">Most needed first</option>
+      <option value="count_asc">Least needed first</option>
+      <option value="name">Name (A–Z)</option>
+      <option value="remaining">Most remaining first</option>
+      <option value="done_last">Done items last</option>
+    </select>
+  </div>
+  <div class="btns two" style="margin-top:14px">
+    <button class="btn" id="copybtn">Copy remaining</button>
+    <button class="btn danger" id="resetbtn">Reset progress…</button>
+  </div>
+  <p class="hint" id="homehint"></p>
+</div>
+
+<div id="toast"></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const seg = location.pathname.split("/").filter(Boolean)[0] || "";
+const base = "/" + seg;
+const DPR = Math.min(3, window.devicePixelRatio || 1);
+
+// Phone-only preferences.
+const prefs = Object.assign({ sort: "count_desc", hideDone: false, view: "list" },
+  JSON.parse(localStorage.getItem("mcml-prefs") || "{}"));
+const savePrefs = () => localStorage.setItem("mcml-prefs", JSON.stringify(prefs));
+
+let S = null;            // last state from the PC
+let version = null;
+let overrides = {};      // item id -> {have, checked, t}: local edits not confirmed yet
+let openItem = null;     // id shown in the item sheet
+
+// ---------- numbers (same as the PC app) ----------
+const group = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+const compact = (n) => n < 1000 ? String(n)
+  : n < 10000 ? (n / 1000).toFixed(1).replace(".0", "") + "k"
+  : n < 1e6 ? Math.floor(n / 1000) + "k" : (n / 1e6).toFixed(1) + "M";
+const fmtBoxes = (v) => v === 0 ? "0" : v < 0.01 ? "<0.01" : v < 10 ? v.toFixed(2) : v.toFixed(1);
+function stacksText(count, stack) {
+  if (count === 0) return "0";
+  if (stack === 1) return group(count) + " (unstackable)";
+  const f = Math.floor(count / stack), r = count % stack;
+  const w = f === 1 ? "stack" : "stacks";
+  if (f === 0) return String(r);
+  return r === 0 ? `${group(f)} ${w}` : `${group(f)} ${w} + ${r}`;
+}
+const isDone = (r) => r.checked || r.have >= r.count;
+const gathered = (r) => isDone(r) ? r.count : Math.min(r.have, r.count);
+const remaining = (r) => r.count - gathered(r);
+
+function detail(r) {
+  const p = S.prefs, done = isDone(r);
+  const n = p.count_down ? remaining(r) : r.count;
+  const parts = [];
+  if (done) parts.push("Done · " + group(r.count));
+  else if (p.count_down && r.have > 0) parts.push(`${group(n)} left of ${group(r.count)}`);
+  else parts.push(group(n));
+  const m = done ? r.count : n;
+  if (p.show_stacks && r.stack > 1 && m >= r.stack) parts.push(stacksText(m, r.stack));
+  else if (p.show_stacks && r.stack === 1) parts.push("unstackable");
+  else if (p.show_stacks && r.stack !== 64) parts.push("stacks to " + r.stack);
+  if (p.show_shulkers) parts.push(fmtBoxes(m / (r.stack * 27)) + " shulker");
+  if (p.show_double_chests) parts.push(fmtBoxes(m / (r.stack * 54)) + " double chest");
+  return parts.join("  ·  ");
+}
+
+function totals(items) {
+  let all = 0, left = 0, slots = 0, done = 0;
+  for (const r of items) {
+    all += r.count; left += remaining(r); slots += Math.ceil(remaining(r) / r.stack);
+    if (isDone(r)) done++;
+  }
+  return { all, left, slots, done, frac: all ? 1 - left / all : 0 };
+}
+
+// ---------- icons ----------
+function iconEl(id, css) {
+  if (!S || !S.textures) { const d = document.createElement("span"); d.className = "ph"; return d; }
+  const img = document.createElement("img");
+  img.className = "ic"; img.alt = ""; img.decoding = "async"; img.loading = "lazy"; img.draggable = false;
+  img.src = `${base}/icon/${Math.round(css * DPR)}/${encodeURIComponent(id)}`;
+  img.onerror = () => { const d = document.createElement("span"); d.className = "ph"; img.replaceWith(d); };
+  return img;
+}
+
+// ---------- talking to the PC ----------
+async function send(cmd) {
+  try {
+    const res = await fetch(base + "/api/cmd", { method: "POST", body: JSON.stringify(cmd), headers: { "Content-Type": "application/json" } });
+    if (!res.ok) throw new Error(res.status);
+  } catch (e) { toast("Couldn't reach your PC"); }
+}
+
+let pollCtl = null;
+async function poll() {
+  for (;;) {
+    pollCtl = new AbortController();
+    const timer = setTimeout(() => pollCtl.abort(), 30000);
+    try {
+      const res = await fetch(base + "/api/state" + (version !== null ? "?v=" + version : ""), { cache: "no-store", signal: pollCtl.signal });
+      clearTimeout(timer);
+      if (res.status === 403) { showMsg("wrong"); return; }
+      const j = await res.json();
+      setOnline(true);
+      if (j.v !== version) { version = j.v; applyState(j.state); }
+    } catch (e) {
+      clearTimeout(timer);
+      if (document.visibilityState === "visible") { setOnline(false); await sleep(2000); }
+      else await sleep(500);
+    }
+  }
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Phones pause pages in the background: check again as soon as it's back.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && pollCtl) { version = null; pollCtl.abort(); }
+});
+
+let online = true;
+function setOnline(on) {
+  if (on === online) return;
+  online = on;
+  $("offline").classList.toggle("hidden", on);
+  $("dot").classList.toggle("off", !on);
+}
+
+function applyState(state) {
+  if (!state) { showMsg("waiting"); return; }
+  const now = Date.now();
+  for (const it of state.items) {
+    const o = overrides[it.id];
+    if (!o || state.current !== o.list) continue;
+    if ((it.have === o.have && it.checked === o.checked) || now - o.t > 4000) delete overrides[it.id];
+    else { it.have = o.have; it.checked = o.checked; }
+  }
+  const texturesNow = state.textures && !(S && S.textures);
+  S = state;
+  if (texturesNow) { rowEls.clear(); $("items").textContent = ""; }
+  render();
+}
+
+// ---------- rendering ----------
+const rowEls = new Map();
+
+function showMsg(kind) {
+  $("top").classList.add("hidden"); $("foot").classList.add("hidden");
+  $("items").classList.add("hidden");
+  const m = $("msg"); m.classList.remove("hidden"); m.textContent = "";
+  const h = document.createElement("h2"), p = document.createElement("p");
+  if (kind === "nolink" || kind === "wrong") {
+    h.textContent = kind === "wrong" ? "This link has changed" : "Open the link from your PC";
+    p.textContent = "In Material List on your PC, press the 📱 Phone button and scan the QR code with your phone's camera.";
+  } else if (kind === "waiting") {
+    h.textContent = "Connecting…"; p.textContent = "Waiting for Material List on your PC.";
+  } else if (kind === "nolist") {
+    h.textContent = "No list open";
+    p.textContent = S.lists.length ? "Pick one of your lists:" : "Open a material list on your PC first (drop a .litematic or .json file on its window).";
+  }
+  m.append(h, p);
+  if (kind === "nolist" && S.lists.length) {
+    const d = document.createElement("div"); d.className = "lists"; fillLists(d); m.append(d);
+  }
+}
+
+function filtered() {
+  const q = $("search").value.trim().toLowerCase();
+  let items = S.items.filter((r) => (!q || r.name.toLowerCase().includes(q) || r.id.includes(q)) && !(prefs.hideDone && isDone(r)));
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  const sorts = {
+    count_desc: (a, b) => b.count - a.count || byName(a, b),
+    count_asc: (a, b) => a.count - b.count || byName(a, b),
+    name: byName,
+    remaining: (a, b) => remaining(b) - remaining(a) || byName(a, b),
+    done_last: (a, b) => (isDone(a) - isDone(b)) || b.count - a.count,
+  };
+  return items.sort(sorts[prefs.sort] || sorts.count_desc);
+}
+
+function makeEl(r) {
+  const el = document.createElement("div");
+  el.dataset.id = r.id;
+  if (prefs.view === "grid") {
+    el.className = "slot";
+    const check = document.createElement("span"); check.className = "check";
+    const badge = document.createElement("span"); badge.className = "badge";
+    const mini = document.createElement("div"); mini.className = "mini"; mini.append(document.createElement("i"));
+    el.append(iconEl(r.id, 44), check, badge, mini);
+    el._badge = badge; el._mini = mini.firstChild;
+  } else {
+    el.className = "row";
+    const check = document.createElement("span"); check.className = "check";
+    const txt = document.createElement("div"); txt.className = "txt";
+    const nm = document.createElement("div"); nm.className = "nm";
+    const dt = document.createElement("div"); dt.className = "dt";
+    txt.append(nm, dt);
+    const cnt = document.createElement("button"); cnt.className = "cnt"; cnt.setAttribute("aria-label", "Enter how many you have");
+    const b = document.createElement("b"), s = document.createElement("span"); cnt.append(b, s);
+    const bar = document.createElement("div"); bar.className = "rowbar"; bar.append(document.createElement("i"));
+    el.append(check, iconEl(r.id, 40), txt, cnt, bar);
+    Object.assign(el, { _nm: nm, _dt: dt, _have: b, _of: s, _bar: bar.firstChild });
+  }
+  return el;
+}
+
+function updateEl(el, r) {
+  const done = isDone(r);
+  el.classList.toggle("done", done);
+  const pct = (r.count ? gathered(r) / r.count : 1) * 100 + "%";
+  if (prefs.view === "grid") {
+    el._badge.textContent = compact(done ? r.count : (S.prefs.count_down ? remaining(r) : r.count));
+    el._mini.style.width = !done && r.have > 0 ? pct : "0";
+  } else {
+    el._nm.textContent = r.name;
+    el._dt.textContent = detail(r);
+    el._have.textContent = group(done && r.have < r.count ? r.count : r.have);
+    el._of.textContent = "/ " + group(r.count);
+    el._bar.style.width = pct;
+  }
+}
+
+function render() {
+  if (!S) return;
+  if (!S.current) { showMsg("nolist"); return; }
+  $("msg").classList.add("hidden");
+  $("top").classList.remove("hidden"); $("foot").classList.remove("hidden"); $("items").classList.remove("hidden");
+  document.title = S.title + " — Material List";
+  $("title").textContent = S.title;
+  const t = totals(S.items);
+  $("pct").textContent = Math.floor(t.frac * 100) + "%";
+  $("pbar").style.width = t.frac * 100 + "%";
+  $("hidebtn").classList.toggle("on", prefs.hideDone);
+  $("viewbtn").innerHTML = prefs.view === "grid" ? "&#9776;" : "&#9638;";
+  $("sort").value = prefs.sort;
+  $("ovl").classList.toggle("on", !!S.overlay);
+  $("hk").textContent = `Same as ${S.hotkey} in game`;
+
+  const box = $("items");
+  box.className = prefs.view;
+  box.querySelectorAll(".msg").forEach((e) => e.remove());
+  const items = filtered();
+  const keep = new Set();
+  items.forEach((r, i) => {
+    let el = rowEls.get(r.id);
+    if (!el) { el = makeEl(r); rowEls.set(r.id, el); }
+    updateEl(el, r);
+    keep.add(r.id);
+    if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
+  });
+  for (const [id, el] of rowEls) if (!keep.has(id)) { el.remove(); }
+  if (!items.length) {
+    const p = document.createElement("div"); p.className = "msg"; p.style.paddingTop = "40px";
+    p.textContent = S.items.length && S.items.every(isDone) ? "Everything is gathered! 🎉" : "No items match.";
+    box.append(p);
+  }
+
+  $("foot").innerHTML = "";
+  const f = $("foot");
+  if (t.left === 0 && t.all > 0) f.append(b(`All ${group(t.all)} items gathered`), ` · ${t.done}/${S.items.length} done`);
+  else f.append(b(group(t.left)), ` of ${group(t.all)} left · ${group(t.slots)} ${t.slots === 1 ? "stack" : "stacks"} · ${fmtBoxes(t.slots / 27)} shulkers`);
+
+  if (openItem) fillItem();
+  if ($("sheet-lists").classList.contains("show")) fillLists($("lists"));
+}
+function b(text) { const e = document.createElement("b"); e.textContent = text; return e; }
+
+// ---------- actions ----------
+const itemById = (id) => S && S.items.find((r) => r.id === id);
+function remember(r) { overrides[r.id] = { have: r.have, checked: r.checked, t: Date.now(), list: S.current }; }
+
+function toggle(id) {
+  const r = itemById(id); if (!r) return;
+  if (isDone(r)) { r.checked = false; if (r.have >= r.count) r.have = 0; } else r.checked = true;
+  if (navigator.vibrate) navigator.vibrate(8);
+  remember(r); render();
+  send({ cmd: "toggle", list: S.current, item: id });
+}
+function setHave(id, n) {
+  const r = itemById(id); if (!r) return;
+  n = Math.max(0, Math.min(Math.floor(n) || 0, r.count * 10));
+  r.have = n; if (n < r.count) r.checked = false;
+  remember(r); render();
+  send({ cmd: "set_have", list: S.current, item: id, have: n });
+}
+
+// Tap toggles; press and hold (or the count button) opens the item.
+let pressTimer = null, longPressed = false, pressStart = null;
+const box = $("items");
+box.addEventListener("pointerdown", (e) => {
+  const el = e.target.closest("[data-id]"); if (!el) return;
+  longPressed = false; pressStart = [e.clientX, e.clientY];
+  clearTimeout(pressTimer);
+  pressTimer = setTimeout(() => { longPressed = true; if (navigator.vibrate) navigator.vibrate(15); showItem(el.dataset.id); }, 480);
+});
+box.addEventListener("pointermove", (e) => {
+  if (pressStart && Math.hypot(e.clientX - pressStart[0], e.clientY - pressStart[1]) > 10) clearTimeout(pressTimer);
+});
+["pointerup", "pointercancel", "pointerleave"].forEach((ev) => box.addEventListener(ev, () => clearTimeout(pressTimer)));
+box.addEventListener("contextmenu", (e) => { if (e.target.closest("[data-id]")) e.preventDefault(); });
+box.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-id]"); if (!el) return;
+  if (longPressed) { longPressed = false; return; }
+  if (e.target.closest(".cnt")) showItem(el.dataset.id);
+  else toggle(el.dataset.id);
+});
+
+// ---------- sheets ----------
+function openSheet(id) {
+  for (const s of document.querySelectorAll(".sheet")) s.classList.toggle("show", s.id === id);
+  $("backdrop").classList.add("show");
+}
+function closeSheets() {
+  document.activeElement && document.activeElement.blur && document.activeElement.blur();
+  for (const s of document.querySelectorAll(".sheet")) s.classList.remove("show");
+  $("backdrop").classList.remove("show");
+  openItem = null;
+}
+$("backdrop").addEventListener("click", closeSheets);
+
+function fillLists(container) {
+  container.textContent = "";
+  for (const l of S.lists) {
+    const btn = document.createElement("button");
+    btn.className = "entry" + (l.id === S.current ? " cur" : "");
+    const n = document.createElement("div"); n.className = "n"; n.textContent = l.name;
+    const s = document.createElement("div"); s.className = "s";
+    const frac = l.total ? 1 - l.remaining / l.total : 0;
+    s.textContent = !l.total ? "not opened yet" : l.remaining === 0 ? `Done ✔ · ${group(l.total)} items` : `${Math.floor(frac * 100)}% · ${group(l.remaining)} left`;
+    const tr = document.createElement("div"); tr.className = "track";
+    const i = document.createElement("i"); i.style.width = frac * 100 + "%"; tr.append(i);
+    btn.append(n, s, tr);
+    btn.onclick = () => {
+      closeSheets();
+      if (l.id !== S.current) { send({ cmd: "open", list: l.id }); toast("Opening " + l.name + "…"); window.scrollTo(0, 0); }
+    };
+    container.append(btn);
+  }
+}
+$("listbtn").onclick = () => { fillLists($("lists")); openSheet("sheet-lists"); };
+
+function showItem(id) { openItem = id; fillItem(true); openSheet("sheet-item"); }
+function fillItem(fresh) {
+  const r = itemById(openItem); if (!r) { closeSheets(); return; }
+  if (fresh) { const ic = $("it-icon"); ic.textContent = ""; ic.append(iconEl(r.id, 56)); }
+  $("it-name").textContent = r.name;
+  const need = remaining(r);
+  $("it-detail").textContent = isDone(r) ? `Done · needed ${group(r.count)}`
+    : `${group(need)} still needed` + (r.stack > 1 && need >= r.stack ? ` · ${stacksText(need, r.stack)}` : r.stack === 1 ? " · unstackable" : "");
+  const inp = $("it-have");
+  if (document.activeElement !== inp) inp.value = isDone(r) && r.have < r.count ? r.count : r.have;
+  $("it-of").textContent = "/ " + group(r.count);
+  const st = r.stack;
+  $("it-mstack").textContent = st > 1 ? `−1 stack` : "−1";
+  $("it-pstack").textContent = st > 1 ? `+1 stack` : "+1";
+  $("it-pshulker").textContent = "+1 shulker";
+  $("it-toggle").textContent = isDone(r) ? "Mark as not done" : "Mark as done ✔";
+}
+const cur = () => itemById(openItem);
+const haveOf = (r) => (isDone(r) && r.have < r.count ? r.count : r.have);
+$("it-minus").onclick = () => { const r = cur(); if (r) setHave(r.id, haveOf(r) - 1); };
+$("it-plus").onclick = () => { const r = cur(); if (r) setHave(r.id, haveOf(r) + 1); };
+$("it-mstack").onclick = () => { const r = cur(); if (r) setHave(r.id, haveOf(r) - r.stack); };
+$("it-pstack").onclick = () => { const r = cur(); if (r) setHave(r.id, haveOf(r) + r.stack); };
+$("it-pshulker").onclick = () => { const r = cur(); if (r) setHave(r.id, haveOf(r) + r.stack * 27); };
+$("it-clear").onclick = () => { const r = cur(); if (r) setHave(r.id, 0); };
+$("it-all").onclick = () => { const r = cur(); if (r) { setHave(r.id, r.count); closeSheets(); } };
+$("it-toggle").onclick = () => { const r = cur(); if (r) { toggle(r.id); closeSheets(); } };
+$("it-have").addEventListener("change", (e) => { const r = cur(); if (r) setHave(r.id, Number(e.target.value)); });
+$("it-have").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); });
+$("it-have").addEventListener("focus", (e) => e.target.select());
+
+$("menubtn").onclick = () => {
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+  $("homehint").textContent = standalone ? "" : ios
+    ? "Tip: tap Share → “Add to Home Screen” to open this like an app."
+    : "Tip: tap ⋮ → “Add to Home screen” to open this like an app.";
+  openSheet("sheet-menu");
+};
+$("ovl").onclick = () => { S.overlay = !S.overlay; render(); send({ cmd: "overlay", on: S.overlay }); };
+$("sort").onchange = (e) => { prefs.sort = e.target.value; savePrefs(); render(); };
+$("resetbtn").onclick = () => {
+  if (confirm(`Reset progress for “${S.title}”?\nThis clears every checkmark and count for this list (on the PC too).`)) {
+    closeSheets(); send({ cmd: "reset", list: S.current });
+  }
+};
+$("copybtn").onclick = () => {
+  const left = S.items.filter((r) => !isDone(r)).sort((a, b) => remaining(b) - remaining(a));
+  let text = `${S.title} — remaining materials\n`;
+  for (const r of left) text += `- ${group(remaining(r))} ${r.name} (${stacksText(remaining(r), r.stack)})\n`;
+  if (!left.length) text += "Everything is gathered!\n";
+  // Clipboard API needs https; this page is plain http, so use the old way.
+  const ta = document.createElement("textarea"); ta.value = text; ta.setAttribute("readonly", "");
+  ta.style.cssText = "position:fixed;top:0;left:0;opacity:0"; document.body.append(ta);
+  ta.select(); ta.setSelectionRange(0, text.length);
+  let ok = false; try { ok = document.execCommand("copy"); } catch (e) {}
+  ta.remove(); closeSheets();
+  toast(ok ? "Copied remaining materials" : "Couldn't copy on this phone");
+};
+$("hidebtn").onclick = () => { prefs.hideDone = !prefs.hideDone; savePrefs(); render(); };
+$("viewbtn").onclick = () => {
+  prefs.view = prefs.view === "grid" ? "list" : "grid"; savePrefs();
+  rowEls.clear(); $("items").textContent = ""; render();
+};
+$("search").addEventListener("input", render);
+
+let toastTimer;
+function toast(text) {
+  const t = $("toast"); t.textContent = text; t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 2200);
+}
+
+// ---------- start ----------
+if (!seg) {
+  showMsg("nolink");
+} else {
+  for (const [rel, href] of [["manifest", base + "/manifest.webmanifest"], ["apple-touch-icon", base + "/app-icon/180"], ["icon", base + "/app-icon/64"]]) {
+    const l = document.createElement("link"); l.rel = rel; l.href = href; document.head.append(l);
+  }
+  showMsg("waiting");
+  poll();
+}
+</script>
+</body>
+</html>
