@@ -66,6 +66,8 @@ pub struct Settings {
     pub phone_enabled: bool,
     /// Random key in the phone link, kept so a saved bookmark keeps working.
     pub phone_token: String,
+    /// Download new versions in the background and install them on close.
+    pub auto_update: bool,
 }
 
 impl Default for Settings {
@@ -95,6 +97,7 @@ impl Default for Settings {
             monitor_size: None,
             phone_enabled: false,
             phone_token: String::new(),
+            auto_update: true,
         }
     }
 }

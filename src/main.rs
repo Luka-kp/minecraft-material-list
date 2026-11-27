@@ -15,6 +15,7 @@ mod special;
 mod stacks;
 mod storage;
 mod uninstall;
+mod update;
 
 use std::path::PathBuf;
 

@@ -14,8 +14,12 @@ always-on-top overlay for playing, and a phone page that stays in sync.
    big company. Click **More info**, then **Run anyway**.
 4. Material List opens. You can find it later in the Start menu and on your Desktop.
 
-No admin rights needed. To update, download and run the newest setup again: your lists
-and progress are kept. To uninstall, use Settings → Apps.
+No admin rights needed. To uninstall, use Settings → Apps.
+
+**Updates are automatic.** The app checks for new versions, downloads them in the
+background and installs them the next time you close it (or click **Restart now** in the
+green bar). Your lists and progress are kept. Turn this off in Settings → Updates.
+Version 1.1.0 and older can't update themselves: download the setup above once.
 
 Prefer no installer? Every [release](https://github.com/Luka-kp/minecraft-material-list/releases/latest)
 also has **Material-List-portable.exe**, which runs without installing.
@@ -98,4 +102,11 @@ data folder for testing, and `MCML_PHONE_LOCAL_ONLY=1` to keep the phone server 
   - `phone.rs` + `phone.html` — the phone web server and page
   - `litematic.rs`, `list.rs` — reading schematics and list files
   - `assets.rs`, `itemdef.rs`, `model.rs`, `render.rs` — 3D item icons from the game jar
+  - `update.rs` — auto-update from GitHub Releases
 - `installer/` — `setup.exe`, which carries the app inside it
+
+### Releasing a new version
+1. Raise `version` in `Cargo.toml` and `installer/Cargo.toml`.
+2. Run `.uild-installer.ps1`.
+3. Create a GitHub release tagged `vX.Y.Z` with the setup uploaded as
+   `Material-List-Setup.exe` (exact name: installed apps look for it to update).

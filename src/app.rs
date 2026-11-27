@@ -19,6 +19,7 @@ use crate::library::{self, Library};
 use crate::list::{self, MaterialList};
 use crate::phone;
 use crate::stacks;
+use crate::update::{self, Updater};
 use crate::storage::{self, ListProgress, Progress, Settings, Sort, View};
 
 // ---------- palette ----------
@@ -134,6 +135,10 @@ pub struct App {
     phone_qr: Option<(String, TextureHandle)>,
     phone_published: Instant,
     phone_firewall: Option<Receiver<Result<(), String>>>,
+
+    updater: Updater,
+    /// The app is closing because setup.exe is replacing it.
+    closing_for_setup: bool,
 }
 
 impl App {
@@ -226,7 +231,16 @@ impl App {
             phone_qr: None,
             phone_published: Instant::now(),
             phone_firewall: None,
+            updater: Updater::new(),
+            closing_for_setup: false,
         };
+        if let Some(msg) = update::take_last_result() {
+            if msg.starts_with("updated to ") {
+                app.toast(&format!("Material List was updated to version {}", update::current_version()));
+            } else {
+                app.load_error = Some(msg);
+            }
+        }
         app.register_hotkey();
         if app.settings.phone_enabled && std::env::var_os("MCML_SCREENSHOT").is_none() {
             app.phone_start();
@@ -814,6 +828,21 @@ impl App {
                 }
             }
             ui.separator();
+            ui.label(RichText::new("Updates").strong());
+            ui.label(format!("Version {}  \u{b7}  {}", update::current_version(), self.update_status_text()));
+            if ui
+                .checkbox(&mut self.settings.auto_update, "Update automatically")
+                .on_hover_text("Downloads new versions in the background and installs them when you close the app.")
+                .changed()
+            {
+                self.dirty_settings = true;
+            }
+            let busy = matches!(self.updater.status(), update::Status::Checking | update::Status::Downloading(_));
+            if ui.add_enabled(!busy, egui::Button::new("Check for updates")).clicked() {
+                let auto = self.settings.auto_update;
+                self.updater.check(ui.ctx(), auto);
+            }
+            ui.separator();
             if ui.button("Open save folder").clicked() {
                 let _ = std::fs::create_dir_all(storage::config_dir());
                 let _ = std::process::Command::new("explorer").arg(storage::config_dir()).spawn();
@@ -1352,6 +1381,73 @@ impl App {
         ctx.request_repaint();
     }
 
+    // ---------- updates ----------
+
+    fn update_status_text(&self) -> String {
+        match self.updater.status() {
+            update::Status::Idle => "not checked yet".into(),
+            update::Status::Checking => "checking\u{2026}".into(),
+            update::Status::UpToDate => "up to date".into(),
+            update::Status::Available(r) => format!("{} is available", r.version),
+            update::Status::Downloading(r) => format!("downloading {}\u{2026}", r.version),
+            update::Status::Ready(r, _) => format!("{} installs when you close the app", r.version),
+            update::Status::Failed(e) => e,
+        }
+    }
+
+    /// A slim bar above everything when a new version is ready or available.
+    fn update_bar(&mut self, ui: &mut egui::Ui) {
+        let status = self.updater.status();
+        let (text, release) = match &status {
+            update::Status::Ready(r, _) => (
+                format!("\u{2B06}  Version {} is ready. It installs when you close Material List.", r.version),
+                r.clone(),
+            ),
+            update::Status::Available(r) => (format!("\u{2B06}  Version {} of Material List is available.", r.version), r.clone()),
+            _ => return,
+        };
+        let ctx = ui.ctx().clone();
+        egui::Panel::top("update_bar")
+            .frame(
+                egui::Frame::new()
+                    .fill(Color32::from_rgb(0x22, 0x33, 0x1f))
+                    .inner_margin(Margin::symmetric(16, 6))
+                    .stroke(Stroke::new(1.0, ACCENT_DARK)),
+            )
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(text).color(TEXT));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if !release.page.is_empty() && ui.button("What's new").clicked() {
+                            let _ = std::process::Command::new("explorer").arg(&release.page).spawn();
+                        }
+                        match &status {
+                            update::Status::Ready(..) => {
+                                if ui.button(RichText::new("Restart now").strong()).clicked() {
+                                    self.save_if_needed(true);
+                                    if self.updater.install(true) {
+                                        self.closing_for_setup = true;
+                                        ctx.send_viewport_cmd(ViewportCommand::Close);
+                                    }
+                                }
+                            }
+                            _ if self.updater.can_install() => {
+                                if ui.button(RichText::new("Update").strong()).clicked() {
+                                    self.updater.download_now(&ctx);
+                                }
+                            }
+                            _ => {
+                                // A portable copy: send them to the download.
+                                if ui.button(RichText::new("Download").strong()).clicked() {
+                                    let _ = std::process::Command::new("explorer").arg(&release.page).spawn();
+                                }
+                            }
+                        }
+                    });
+                });
+            });
+    }
+
     // ---------- phone ----------
 
     fn phone_start(&mut self) {
@@ -1806,6 +1902,30 @@ impl eframe::App for App {
             ctx.send_viewport_cmd(ViewportCommand::RequestPaintWhileHidden);
             ctx.request_repaint();
         }
+        // Files sent from a second launch (double-clicked file, "Open with").
+        // Handled here (not in `ui`) so it also works while minimized.
+        let mut incoming = Vec::new();
+        if let Some(rx) = &self.ipc_rx {
+            while let Ok(msg) = rx.try_recv() {
+                incoming.push(msg);
+            }
+        }
+        for msg in incoming {
+            if msg.trim() == "::quit::" {
+                // setup.exe is updating the app: save everything and close.
+                self.closing_for_setup = true;
+                self.save_if_needed(true);
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+                continue;
+            }
+            ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(ViewportCommand::Focus);
+            let p = PathBuf::from(msg.trim());
+            if !msg.trim().is_empty() && p.exists() {
+                self.open(&p);
+            }
+        }
+        self.updater.tick(ctx, self.settings.auto_update);
         // Runs even while the window is minimized, so the phone works while you play.
         self.phone_tick(ctx, false);
         self.save_if_needed(false);
@@ -1827,33 +1947,13 @@ impl eframe::App for App {
         }
         let hovering_files = ctx.input(|i| !i.raw.hovered_files.is_empty());
 
-        // Files sent from a second launch (double-clicked file, "Open with").
-        let mut incoming = Vec::new();
-        if let Some(rx) = &self.ipc_rx {
-            while let Ok(msg) = rx.try_recv() {
-                incoming.push(msg);
-            }
-        }
-        for msg in incoming {
-            if msg.trim() == "::quit::" {
-                // setup.exe is updating the app: save everything and close.
-                self.save_if_needed(true);
-                ctx.send_viewport_cmd(ViewportCommand::Close);
-                continue;
-            }
-            ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
-            ctx.send_viewport_cmd(ViewportCommand::Focus);
-            let p = PathBuf::from(msg.trim());
-            if !msg.trim().is_empty() && p.exists() {
-                self.open(&p);
-            }
-        }
-
         self.track_window(&ctx);
         let all_rows = self.rows();
         self.update_entry_stats(&all_rows);
         let rows = self.filtered(self.rows());
         let mut actions = Vec::new();
+
+        self.update_bar(ui);
 
         egui::Panel::left("sidebar")
             .resizable(true)
@@ -2032,6 +2132,10 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.save_if_needed(true);
+        // A downloaded update installs now, while nobody is using the app.
+        if !self.closing_for_setup {
+            self.updater.install(false);
+        }
     }
 }
 

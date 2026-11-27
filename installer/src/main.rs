@@ -2,6 +2,8 @@
 //! adds shortcuts, an "Installed apps" entry and an "Open with" entry for .litematic.
 //!
 //! CLI for scripted use: `setup.exe --silent [--dir <folder>] [--no-register]`
+//! Used by the app's auto-update: `setup.exe --update [--dir <folder>] [--no-register] [--launch]`
+//! (no window; keeps the shortcuts and "Open with" choice the user already has).
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -391,6 +393,32 @@ fn main() -> Result<()> {
         let lnk = PathBuf::from(&args[i + 1]);
         let target = PathBuf::from(&args[i + 2]);
         make_shortcut(&target, target.parent().unwrap_or(Path::new(".")), &lnk)?;
+        return Ok(());
+    }
+    if flag("--update") {
+        // Keep what the user has: only refresh shortcuts that still exist.
+        let start_menu = dirs::data_dir().map(|d| d.join(r"Microsoft\Windows\Start Menu\Programs\Material List.lnk"));
+        let desktop = dirs::desktop_dir().map(|d| d.join("Material List.lnk"));
+        opts.start_menu = start_menu.is_some_and(|p| p.exists());
+        opts.desktop = desktop.is_some_and(|p| p.exists());
+        opts.open_with = RegKey::predef(HKEY_CURRENT_USER).open_subkey(format!(r"Software\Classes\{PROG_ID}")).is_ok();
+        opts.launch = flag("--launch");
+        // Give the app a moment to finish closing before replacing it.
+        std::thread::sleep(Duration::from_millis(700));
+        let result = install(&opts);
+        let log = std::env::temp_dir().join("material-list-update").join("update.log");
+        let line = match &result {
+            Ok(exe) => format!("updated to {VERSION}: {}\n", exe.display()),
+            Err(e) => format!("update to {VERSION} failed: {e:#}\n"),
+        };
+        if let Some(dir) = log.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(&log, line);
+        let exe = result?;
+        if opts.launch {
+            launch(&exe);
+        }
         return Ok(());
     }
     if flag("--silent") {
