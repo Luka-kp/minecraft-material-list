@@ -33,6 +33,9 @@ const TEXT: Color32 = Color32::from_rgb(0xe8, 0xea, 0xed);
 const WEAK: Color32 = Color32::from_rgb(0x9a, 0xa1, 0xab);
 const ACCENT: Color32 = Color32::from_rgb(0x6c, 0xc3, 0x49); // Minecraft green
 const ACCENT_DARK: Color32 = Color32::from_rgb(0x3c, 0x85, 0x27);
+const ROW_DONE: Color32 = Color32::from_rgb(0x20, 0x24, 0x29);
+const BORDER_HI: Color32 = Color32::from_rgb(0x45, 0x4c, 0x56);
+const SELECTED: Color32 = Color32::from_rgb(0x26, 0x36, 0x23);
 
 pub const MIN_WINDOW: [f32; 2] = [900.0, 600.0];
 pub const DEFAULT_WINDOW: [f32; 2] = [1200.0, 800.0];
@@ -139,6 +142,8 @@ pub struct App {
     updater: Updater,
     /// The app is closing because setup.exe is replacing it.
     closing_for_setup: bool,
+    /// Scroll the item list to this offset next frame ("more below" button).
+    scroll_jump: Option<f32>,
 }
 
 impl App {
@@ -233,6 +238,7 @@ impl App {
             phone_firewall: None,
             updater: Updater::new(),
             closing_for_setup: false,
+            scroll_jump: None,
         };
         if let Some(msg) = update::take_last_result() {
             if msg.starts_with("updated to ") {
@@ -648,62 +654,77 @@ impl App {
     fn header(&mut self, ui: &mut egui::Ui, rows: &[Row]) {
         // Buttons are laid out first (from the right), so the title only gets the
         // space that is left and is shortened with "…" instead of running under them.
-        let row = Vec2::new(ui.available_width(), 34.0);
+        let row = Vec2::new(ui.available_width(), 46.0);
         ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
             self.settings_menu(ui);
-            let overlay_label = format!("Overlay  ({})", self.settings.hotkey);
-            let resp = ui.add(egui::Button::selectable(self.settings.overlay_visible, overlay_label));
+            let overlay_label = format!("\u{25A3}  Overlay  {}", self.settings.hotkey);
+            let resp = ui.add(toolbar_button(&overlay_label, self.settings.overlay_visible));
             if resp.on_hover_text("Small always-on-top window for playing. Toggle it in game with the hotkey.").clicked() {
                 self.settings.overlay_visible = !self.settings.overlay_visible;
                 self.dirty_settings = true;
             }
             let phone_label = if self.phone.is_some() { "\u{1F4F1}  Phone  \u{25CF}" } else { "\u{1F4F1}  Phone" };
             if ui
-                .add(egui::Button::selectable(self.phone.is_some(), phone_label))
+                .add(toolbar_button(phone_label, self.phone.is_some()))
                 .on_hover_text("Check items off on your phone (same Wi-Fi). Works on iPhone and Android, no app needed.")
                 .clicked()
             {
                 self.phone_dialog = true;
             }
-            ui.add_space(8.0);
-            segmented(ui, &mut self.settings.view, &[(View::Grid, "Grid"), (View::List, "List")], &mut self.dirty_settings);
+            ui.add_space(10.0);
+            segmented(
+                ui,
+                &mut self.settings.view,
+                &[(View::List, "\u{2630}  List"), (View::Grid, "\u{25A6}  Grid")],
+                &mut self.dirty_settings,
+            );
             ui.add_space(16.0);
 
-            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+            ui.with_layout(Layout::top_down(Align::LEFT), |ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
                 let title = self.title();
-                let full_path = self.current_entry().map(|e| e.source.display().to_string());
                 let title_resp = ui.add(
-                    egui::Label::new(RichText::new(title.clone()).font(bold(21.0)).color(TextColor::text())).truncate(),
+                    egui::Label::new(RichText::new(title.clone()).font(bold(22.0)).color(TextColor::text())).truncate(),
                 );
-                if let Some(p) = &full_path {
-                    title_resp.on_hover_text(p);
-                }
+                let mut sub_parts: Vec<String> = Vec::new();
                 if let Some(e) = self.current_entry() {
-                    let mut sub = e.source.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                    title_resp.on_hover_text(e.source.display().to_string());
                     if e.schematic_name != title && !e.schematic_name.is_empty() {
-                        sub = format!("{}  \u{b7}  {}", e.schematic_name, sub);
+                        sub_parts.push(e.schematic_name.clone());
                     }
-                    // Only show the subtitle if a meaningful part of it fits.
-                    if ui.available_width() > 60.0 {
-                        ui.add(egui::Label::new(RichText::new(sub).size(12.0).color(WEAK)).truncate())
-                            .on_hover_text(e.source.display().to_string());
-                    }
+                    sub_parts.push(e.source.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+                }
+                if !rows.is_empty() {
+                    let t = Self::totals(rows);
+                    sub_parts.push(format!(
+                        "{} {}  \u{b7}  {} items",
+                        rows.len(),
+                        if rows.len() == 1 { "kind" } else { "kinds" },
+                        stacks::group(t.items)
+                    ));
+                }
+                if !sub_parts.is_empty() {
+                    ui.add(egui::Label::new(RichText::new(sub_parts.join("   \u{b7}   ")).size(12.0).color(WEAK)).truncate());
                 }
             });
         });
-        ui.add_space(6.0);
+        ui.add_space(8.0);
         // Right-hand buttons first, then the search/sort/filter controls share
         // whatever width is left, shrinking instead of overlapping.
-        let row = Vec2::new(ui.available_width(), 30.0);
+        let row = Vec2::new(ui.available_width(), 32.0);
         let narrow = row.x < 720.0;
         ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
             let enabled = self.list.is_some();
-            if ui.add_enabled(enabled, egui::Button::new("Reset")).on_hover_text("Clear all checkmarks and counts for this list").clicked() {
+            if ui
+                .add_enabled(enabled, egui::Button::new("\u{21BA}  Reset").min_size(Vec2::new(0.0, 30.0)))
+                .on_hover_text("Clear all checkmarks and counts for this list")
+                .clicked()
+            {
                 self.confirm_reset = true;
             }
-            let copy_label = if narrow { "📋" } else { "📋  Copy remaining" };
+            let copy_label = if narrow { "\u{1F4CB}" } else { "\u{1F4CB}  Copy remaining" };
             if ui
-                .add_enabled(enabled, egui::Button::new(copy_label))
+                .add_enabled(enabled, egui::Button::new(copy_label).min_size(Vec2::new(0.0, 30.0)))
                 .on_hover_text("Copy what's still missing as text")
                 .clicked()
             {
@@ -715,20 +736,24 @@ impl App {
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 let avail = ui.available_width();
                 let sort_w = if avail < 470.0 { 130.0 } else { 170.0 };
-                let hide_w = if avail < 420.0 { 0.0 } else { 140.0 };
-                let search_w = (avail - sort_w - hide_w - 60.0).clamp(90.0, 260.0);
-                ui.add(
+                let hide_w = if avail < 420.0 { 0.0 } else { 130.0 };
+                let search_w = (avail - sort_w - hide_w - 60.0).clamp(90.0, 280.0);
+                let search = ui.add(
                     egui::TextEdit::singleline(&mut self.search)
-                        .hint_text("🔍  Search items…")
-                        .desired_width(search_w),
+                        .hint_text("\u{1F50D}  Search items\u{2026}")
+                        .desired_width(search_w)
+                        .margin(Margin::symmetric(10, 6)),
                 );
-                if !self.search.is_empty() && ui.small_button("✖").clicked() {
+                if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::F)) {
+                    search.request_focus();
+                }
+                if !self.search.is_empty() && ui.small_button("\u{2716}").on_hover_text("Clear search").clicked() {
                     self.search.clear();
                 }
                 ui.add_space(4.0);
                 let before = self.settings.sort;
                 egui::ComboBox::from_id_salt("sort")
-                    .selected_text(self.settings.sort.label())
+                    .selected_text(format!("\u{21C5}  {}", self.settings.sort.label()))
                     .width(sort_w)
                     .truncate()
                     .show_ui(ui, |ui| {
@@ -740,7 +765,12 @@ impl App {
                     self.dirty_settings = true;
                 }
                 let hide_label = if hide_w == 0.0 { "Hide done" } else { "Hide completed" };
-                if ui.checkbox(&mut self.settings.hide_completed, hide_label).changed() {
+                if ui
+                    .add(toolbar_button(hide_label, self.settings.hide_completed))
+                    .on_hover_text("Hide items you have already gathered")
+                    .clicked()
+                {
+                    self.settings.hide_completed = !self.settings.hide_completed;
                     self.dirty_settings = true;
                 }
             });
@@ -748,7 +778,7 @@ impl App {
     }
 
     fn settings_menu(&mut self, ui: &mut egui::Ui) {
-        ui.menu_button("⚙  Settings", |ui| {
+        ui.menu_button("\u{2699}  Settings", |ui| {
             ui.set_min_width(300.0);
             ui.label(RichText::new("Small text").strong());
             let s = &mut self.settings;
@@ -870,11 +900,7 @@ impl App {
         let mut to_open_file = None;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             // ---- Library
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Library").font(bold(15.0)).color(TEXT));
-                ui.label(RichText::new(format!("{}", self.library.entries.len())).size(12.0).color(WEAK));
-            });
-            ui.add_space(2.0);
+            section_title(ui, "LIBRARY", Some(self.library.entries.len()));
             if self.library.entries.is_empty() {
                 ui.label(
                     RichText::new("Lists you open are saved here with their progress.")
@@ -885,25 +911,30 @@ impl App {
             let entries: Vec<library::LibEntry> = self.library.sorted().into_iter().cloned().collect();
             for e in &entries {
                 let selected = self.current.as_deref() == Some(e.id.as_str());
-                let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 46.0), Sense::click());
-                let p = ui.painter();
+                let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), Sense::click());
                 let bg = if selected {
-                    Color32::from_rgb(0x2a, 0x3a, 0x26)
+                    SELECTED
                 } else if resp.hovered() {
                     ROW_HOVER
                 } else {
                     Color32::TRANSPARENT
                 };
-                p.rect_filled(rect, CornerRadius::same(6), bg);
+                ui.painter().rect_filled(rect, CornerRadius::same(8), bg);
                 if selected {
-                    p.rect_filled(
-                        Rect::from_min_size(rect.min + Vec2::new(0.0, 8.0), Vec2::new(3.0, rect.height() - 16.0)),
+                    ui.painter().rect_filled(
+                        Rect::from_min_size(rect.min + Vec2::new(0.0, 10.0), Vec2::new(3.0, rect.height() - 20.0)),
                         CornerRadius::same(2),
                         ACCENT,
                     );
                 }
-                let x = rect.left() + 10.0;
-                let w = rect.width() - 18.0;
+                // The list's picture: its most-needed item.
+                let thumb = Rect::from_min_size(Pos2::new(rect.left() + 9.0, rect.center().y - 15.0), Vec2::splat(30.0));
+                ui.painter().rect_filled(thumb.expand(3.0), CornerRadius::same(6), SLOT);
+                let thumb_id = if e.thumb.is_empty() { "minecraft:chest" } else { e.thumb.as_str() };
+                self.paint_icon(ui, thumb, thumb_id, false);
+                let p = ui.painter();
+                let x = thumb.right() + 11.0;
+                let w = rect.right() - x - 8.0;
                 let name = p.layout(e.name.clone(), bold(13.5), TEXT, f32::INFINITY);
                 let name = if name.size().x > w {
                     let mut job = egui::text::LayoutJob::simple_singleline(e.name.clone(), bold(13.5), TEXT);
@@ -912,17 +943,18 @@ impl App {
                 } else {
                     name
                 };
-                p.galley(Pos2::new(x, rect.top() + 5.0), name, TEXT);
+                p.galley(Pos2::new(x, rect.top() + 7.0), name, TEXT);
                 let frac = e.fraction();
                 let line = if e.total == 0 {
                     "not opened yet".to_string()
                 } else if e.remaining == 0 {
                     format!("Done \u{2714}  \u{b7}  {} items", stacks::group(e.total))
                 } else {
-                    format!("{:.0}%  \u{b7}  {} left", frac * 100.0, stacks::group(e.remaining))
+                    format!("{:.0}%  \u{b7}  {} left", (frac * 100.0).floor(), stacks::group(e.remaining))
                 };
-                p.text(Pos2::new(x, rect.top() + 23.0), Align2::LEFT_TOP, line, FontId::proportional(11.5), WEAK);
-                let bar = Rect::from_min_size(Pos2::new(x, rect.bottom() - 6.0), Vec2::new(w, 3.0));
+                let line_color = if e.remaining == 0 && e.total > 0 { ACCENT } else { WEAK };
+                p.text(Pos2::new(x, rect.top() + 25.0), Align2::LEFT_TOP, line, FontId::proportional(11.5), line_color);
+                let bar = Rect::from_min_size(Pos2::new(x, rect.bottom() - 8.0), Vec2::new(w, 3.0));
                 p.rect_filled(bar, CornerRadius::same(1), BORDER);
                 if frac > 0.0 {
                     p.rect_filled(
@@ -965,7 +997,7 @@ impl App {
             // ---- Schematic folders (Ember instances, .minecraft, extra folders)
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Schematic folders").font(bold(15.0)).color(TEXT));
+                section_title(ui, "SCHEMATIC FOLDERS", None);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if ui.small_button("\u{27F3}").on_hover_text("Rescan folders").clicked() {
                         self.last_scan = Instant::now() - Duration::from_secs(60);
@@ -1087,12 +1119,24 @@ impl App {
     fn update_entry_stats(&mut self, rows: &[Row]) {
         let t = Self::totals(rows);
         let Some(id) = self.current.clone() else { return };
+        // The list's picture: the item with the most still to gather (or the biggest one).
+        let thumb = rows
+            .iter()
+            .max_by_key(|r| (r.remaining(), r.count))
+            .map(|r| r.id.clone())
+            .unwrap_or_default();
         if let Some(e) = self.library.get_mut(&id) {
-            if e.total != t.items || e.remaining != t.remaining || e.entries != t.entries || e.done_entries != t.done_entries {
+            if e.total != t.items
+                || e.remaining != t.remaining
+                || e.entries != t.entries
+                || e.done_entries != t.done_entries
+                || e.thumb != thumb
+            {
                 e.total = t.items;
                 e.remaining = t.remaining;
                 e.entries = t.entries;
                 e.done_entries = t.done_entries;
+                e.thumb = thumb;
                 self.dirty_library = true;
             }
         }
@@ -1101,40 +1145,45 @@ impl App {
     fn totals_bar(&mut self, ui: &mut egui::Ui, rows: &[Row]) {
         let t = Self::totals(rows);
         let frac = if t.items == 0 { 0.0 } else { 1.0 - t.remaining as f32 / t.items as f32 };
-        ui.add_space(6.0);
+        let all_done = t.remaining == 0 && t.items > 0;
+        ui.add_space(2.0);
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("{:.0}%", frac * 100.0)).font(bold(18.0)).color(ACCENT));
-            let (bar, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 10.0), Sense::hover());
-            ui.painter().rect_filled(bar, CornerRadius::same(5), BORDER);
-            if frac > 0.0 {
-                let w = (bar.width() * frac).max(10.0);
-                ui.painter().rect_filled(Rect::from_min_size(bar.min, Vec2::new(w, bar.height())), CornerRadius::same(5), ACCENT);
-            }
+            // Never round 99.6 % up to "100 %" while something is still missing.
+            let pct = if all_done { 100.0 } else { (frac * 100.0).floor() };
+            let (pct_rect, _) = ui.allocate_exact_size(Vec2::new(64.0, 40.0), Sense::hover());
+            ui.painter().text(
+                pct_rect.left_center(),
+                Align2::LEFT_CENTER,
+                format!("{pct:.0}%"),
+                bold(26.0),
+                ACCENT,
+            );
+            ui.vertical(|ui| {
+                ui.add_space(3.0);
+                let (bar, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 8.0), Sense::hover());
+                ui.painter().rect_filled(bar, CornerRadius::same(4), BORDER);
+                if frac > 0.0 {
+                    let w = (bar.width() * frac).max(8.0);
+                    ui.painter().rect_filled(Rect::from_min_size(bar.min, Vec2::new(w, bar.height())), CornerRadius::same(4), ACCENT);
+                }
+                ui.add_space(5.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    if all_done {
+                        stat(ui, "\u{2714}", &format!("all {} items gathered", stacks::group(t.items)));
+                        stat(ui, &stacks::group(t.total_slots), "stacks");
+                        stat(ui, &stacks::fmt_boxes(t.total_slots as f64 / 27.0), "shulker boxes");
+                    } else {
+                        stat(ui, &stacks::group(t.remaining), &format!("of {} items left", stacks::group(t.items)));
+                        stat(ui, &stacks::group(t.remaining_slots), if t.remaining_slots == 1 { "stack" } else { "stacks" });
+                        stat(ui, &stacks::fmt_boxes(t.remaining_shulkers), "shulker boxes");
+                        stat(ui, &stacks::fmt_boxes(t.remaining_dcs), "double chests");
+                    }
+                    stat(ui, &format!("{}/{}", t.done_entries, t.entries), "done");
+                });
+            });
         });
         ui.add_space(2.0);
-        let line = if t.remaining == 0 && t.items > 0 {
-            format!(
-                "All {} items gathered  ·  {} stacks  ·  {} shulker boxes  ·  {}/{} entries done",
-                stacks::group(t.items),
-                stacks::group(t.total_slots),
-                stacks::fmt_boxes(t.total_slots as f64 / 27.0),
-                t.done_entries,
-                t.entries
-            )
-        } else {
-            format!(
-                "{} of {} items left  ·  {} stacks  ·  {} shulker boxes  ·  {} double chests  ·  {}/{} entries done",
-                stacks::group(t.remaining),
-                stacks::group(t.items),
-                stacks::group(t.remaining_slots),
-                stacks::fmt_boxes(t.remaining_shulkers),
-                stacks::fmt_boxes(t.remaining_dcs),
-                t.done_entries,
-                t.entries
-            )
-        };
-        ui.label(RichText::new(line).size(12.0).color(WEAK));
-        ui.add_space(4.0);
     }
 
     fn filtered(&self, mut rows: Vec<Row>) -> Vec<Row> {
@@ -1154,13 +1203,16 @@ impl App {
     }
 
     fn list_view(&mut self, ui: &mut egui::Ui, rows: &[Row], actions: &mut Vec<Action>) {
-        const H: f32 = 54.0;
+        const H: f32 = 60.0;
         const GAP: f32 = 6.0;
-        let mut area = egui::ScrollArea::vertical().auto_shrink([false, false]);
+        let mut area = egui::ScrollArea::vertical().id_salt("items_list").auto_shrink([false, false]);
         if let Some(off) = std::env::var("MCML_SCROLL").ok().and_then(|v| v.parse::<f32>().ok()) {
             if self.frames < 60 {
                 area = area.vertical_scroll_offset(off); // developer screenshots only
             }
+        }
+        if let Some(off) = self.scroll_jump.take() {
+            area = area.vertical_scroll_offset(off);
         }
         let out = area.show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -1172,29 +1224,41 @@ impl App {
                     continue;
                 }
                 let hovered = resp.hovered();
+                let done = r.done();
                 let p = ui.painter().clone();
-                p.rect_filled(rect, CornerRadius::same(8), if hovered { ROW_HOVER } else { ROW });
+                let bg = if hovered {
+                    ROW_HOVER
+                } else if done {
+                    ROW_DONE
+                } else {
+                    ROW
+                };
+                p.rect_filled(rect, CornerRadius::same(10), bg);
+                if hovered {
+                    p.rect_stroke(rect, CornerRadius::same(10), Stroke::new(1.0, BORDER_HI), egui::StrokeKind::Inside);
+                }
                 // Progress fill along the bottom edge.
                 let frac = r.fraction();
                 if frac > 0.0 {
                     let bar = Rect::from_min_max(
-                        Pos2::new(rect.left() + 8.0, rect.bottom() - 4.0),
-                        Pos2::new(rect.left() + 8.0 + (rect.width() - 16.0) * frac, rect.bottom() - 2.0),
+                        Pos2::new(rect.left() + 10.0, rect.bottom() - 4.0),
+                        Pos2::new(rect.left() + 10.0 + (rect.width() - 20.0) * frac, rect.bottom() - 2.0),
                     );
-                    p.rect_filled(bar, CornerRadius::same(1), if r.done() { ACCENT_DARK } else { ACCENT });
+                    p.rect_filled(bar, CornerRadius::same(1), if done { ACCENT_DARK } else { ACCENT });
                 }
                 // Checkbox.
-                let cb = Rect::from_center_size(Pos2::new(rect.left() + 22.0, rect.center().y), Vec2::splat(20.0));
-                paint_check(&p, cb, r.done());
-                // Icon.
-                let icon_rect = Rect::from_center_size(Pos2::new(rect.left() + 62.0, rect.center().y), Vec2::splat(36.0));
-                self.paint_icon(ui, icon_rect, &r.id, r.done());
+                let cb = Rect::from_center_size(Pos2::new(rect.left() + 24.0, rect.center().y), Vec2::splat(22.0));
+                paint_check(&p, cb, done);
+                // Icon on a slot-like tile.
+                let icon_rect = Rect::from_center_size(Pos2::new(rect.left() + 68.0, rect.center().y), Vec2::splat(38.0));
+                p.rect_filled(icon_rect.expand(4.0), CornerRadius::same(7), if done { ROW } else { SLOT });
+                self.paint_icon(ui, icon_rect, &r.id, done);
                 // Texts.
-                let tx = rect.left() + 92.0;
-                let name_color = if r.done() { WEAK } else { TEXT };
+                let tx = rect.left() + 102.0;
+                let name_color = if done { WEAK } else { TEXT };
                 let name_galley = p.layout_no_wrap(r.name.clone(), bold(15.0), name_color);
-                let name_pos = Pos2::new(tx, rect.top() + 9.0);
-                if r.done() {
+                let name_pos = Pos2::new(tx, rect.top() + 10.0);
+                if done {
                     let w = name_galley.size().x;
                     let y = name_pos.y + name_galley.size().y * 0.55;
                     p.galley(name_pos, name_galley, name_color);
@@ -1202,81 +1266,117 @@ impl App {
                 } else {
                     p.galley(name_pos, name_galley, name_color);
                 }
-                p.text(
-                    Pos2::new(tx, rect.top() + 31.0),
-                    Align2::LEFT_TOP,
-                    self.detail_text(r),
-                    FontId::proportional(12.0),
-                    WEAK,
-                );
 
-                // Right side: have / total editor.
+                // Right side: [−] have [+] / total
                 let right = rect.right() - 14.0;
                 let total_text = format!("/ {}", stacks::group(r.count));
                 let total_galley = p.layout_no_wrap(total_text, FontId::proportional(14.0), WEAK);
                 let col = right - 74.0; // fixed column so every row lines up
                 p.galley(Pos2::new(col, rect.center().y - total_galley.size().y / 2.0), total_galley, WEAK);
-                let field = Rect::from_min_size(Pos2::new(col - 86.0, rect.center().y - 12.0), Vec2::new(78.0, 24.0));
-                let mut have = if r.done() && r.have < r.count { r.count } else { r.have };
-                // A detached child UI: `ui.put` would move the row cursor back up
-                // to this field and make the next row overlap this one.
-                let mut field_ui = ui.new_child(egui::UiBuilder::new().max_rect(field).layout(Layout::left_to_right(Align::Center)));
-                let dv = field_ui.add_sized(
+                let step = r.stack.max(1);
+                let plus = Rect::from_min_size(Pos2::new(col - 34.0, rect.center().y - 13.0), Vec2::splat(26.0));
+                let field = Rect::from_min_size(Pos2::new(plus.left() - 82.0, rect.center().y - 13.0), Vec2::new(78.0, 26.0));
+                let minus = Rect::from_min_size(Pos2::new(field.left() - 30.0, rect.center().y - 13.0), Vec2::splat(26.0));
+                let mut have = if done && r.have < r.count { r.count } else { r.have };
+                // Detached child UIs: `ui.put` would move the row cursor back up
+                // and make the next row overlap this one.
+                let mut child = |r: Rect| ui.new_child(egui::UiBuilder::new().max_rect(r).layout(Layout::left_to_right(Align::Center)));
+                let step_text = if step == 1 { "1".to_string() } else { format!("1 stack ({step})") };
+                let dv = child(field).add_sized(
                     field.size(),
                     egui::DragValue::new(&mut have)
                         .range(0..=r.count.saturating_mul(10).max(1))
                         .speed((r.count as f64 / 200.0).max(0.25)),
                 );
-                let dv = dv.on_hover_text("How many you have. Drag, or click to type.");
-                if dv.changed() {
+                if dv.on_hover_text("How many you have. Drag, or click to type.").changed() {
                     actions.push(Action::SetHave(r.idx, have));
                 }
+                if child(minus)
+                    .add_enabled(have > 0, egui::Button::new("\u{2212}").min_size(minus.size()))
+                    .on_hover_text(format!("\u{2212}{step_text}"))
+                    .clicked()
+                {
+                    actions.push(Action::SetHave(r.idx, have.saturating_sub(step)));
+                }
+                if child(plus).add(egui::Button::new("+").min_size(plus.size())).on_hover_text(format!("+{step_text}")).clicked() {
+                    actions.push(Action::SetHave(r.idx, have + step));
+                }
+
+                // Detail line, kept clear of the controls on the right.
+                let detail_w = (minus.left() - 12.0 - tx).max(40.0);
+                let mut job = egui::text::LayoutJob::simple_singleline(self.detail_text(r), FontId::proportional(12.0), WEAK);
+                job.wrap = egui::text::TextWrapping::truncate_at_width(detail_w);
+                let detail = ui.fonts_mut(|f| f.layout_job(job));
+                p.galley(Pos2::new(tx, rect.top() + 33.0), detail, WEAK);
 
                 // Clicking anywhere else on the row toggles it.
-                let toggle_zone = Rect::from_min_max(rect.min, Pos2::new(field.left() - 8.0, rect.max.y));
+                let toggle_zone = Rect::from_min_max(rect.min, Pos2::new(minus.left() - 8.0, rect.max.y));
                 if resp.clicked() && resp.interact_pointer_pos().map(|pos| toggle_zone.contains(pos)).unwrap_or(false) {
                     actions.push(Action::Toggle(r.idx));
                 }
                 resp.context_menu(|ui| self.quick_menu(ui, r, actions));
             }
         });
-        fade_scroll_edges(ui, out.inner_rect, out.state.clamped_offset().y, out.content_size.y);
+        let offset = out.state.clamped_offset().y;
+        let view_h = out.inner_rect.height();
+        // Rows that start below the bottom edge (not even partly visible).
+        let first_hidden = ((offset + view_h) / (H + GAP)).ceil().max(0.0) as usize;
+        let hidden = rows.len().saturating_sub(first_hidden);
+        scroll_edge_shadow(ui, out.inner_rect, offset);
+        self.more_below(ui, out.inner_rect, offset, out.content_size.y, hidden);
     }
 
     fn grid_view(&mut self, ui: &mut egui::Ui, rows: &[Row], actions: &mut Vec<Action>) {
-        const SLOT_SIZE: f32 = 68.0;
+        const MIN_SLOT: f32 = 66.0;
+        const MAX_SLOT: f32 = 92.0;
         const GAP: f32 = 6.0;
-        let out = egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            let cols = (((ui.available_width() + GAP) / (SLOT_SIZE + GAP)).floor() as usize).max(1);
+        let mut area = egui::ScrollArea::vertical().id_salt("items_grid").auto_shrink([false, false]);
+        if let Some(off) = self.scroll_jump.take() {
+            area = area.vertical_scroll_offset(off);
+        }
+        let mut cols = 1usize;
+        let mut slot = MIN_SLOT;
+        let out = area.show(ui, |ui| {
+            // Slots stretch so the grid fills the width instead of leaving a gap on the right.
+            let avail = ui.available_width();
+            cols = (((avail + GAP) / (MIN_SLOT + GAP)).floor() as usize).max(1);
+            slot = ((avail - GAP * (cols as f32 - 1.0)) / cols as f32).clamp(MIN_SLOT * 0.8, MAX_SLOT);
+            let scale = slot / 68.0;
             for chunk in rows.chunks(cols) {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = GAP;
                     for r in chunk {
-                        let (rect, resp) = ui.allocate_exact_size(Vec2::splat(SLOT_SIZE), Sense::click());
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::splat(slot), Sense::click());
+                        if !ui.is_rect_visible(rect) {
+                            continue;
+                        }
+                        let done = r.done();
                         let p = ui.painter().clone();
                         let bg = if resp.hovered() { ROW_HOVER } else { SLOT };
-                        p.rect_filled(rect, CornerRadius::same(6), bg);
-                        p.rect_stroke(rect, CornerRadius::same(6), Stroke::new(1.0, BORDER), egui::StrokeKind::Inside);
-                        let icon_rect = Rect::from_center_size(rect.center() - Vec2::new(0.0, 3.0), Vec2::splat(46.0));
-                        self.paint_icon(ui, icon_rect, &r.id, r.done());
-                        if r.done() {
-                            p.rect_filled(rect, CornerRadius::same(6), Color32::from_rgba_unmultiplied(0x6c, 0xc3, 0x49, 38));
+                        p.rect_filled(rect, CornerRadius::same(8), bg);
+                        let edge = if resp.hovered() { BORDER_HI } else { BORDER };
+                        p.rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0, edge), egui::StrokeKind::Inside);
+                        let icon_rect = Rect::from_center_size(rect.center() - Vec2::new(0.0, 3.0 * scale), Vec2::splat(slot * 0.66));
+                        self.paint_icon(ui, icon_rect, &r.id, done);
+                        if done {
+                            p.rect_filled(rect, CornerRadius::same(8), Color32::from_rgba_unmultiplied(0x6c, 0xc3, 0x49, 34));
+                            p.rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0, ACCENT_DARK), egui::StrokeKind::Inside);
                             let cb = Rect::from_min_size(rect.min + Vec2::new(5.0, 5.0), Vec2::splat(16.0));
                             paint_check(&p, cb, true);
                         } else if r.have > 0 {
                             let bar = Rect::from_min_max(
-                                Pos2::new(rect.left() + 6.0, rect.bottom() - 6.0),
-                                Pos2::new(rect.left() + 6.0 + (rect.width() - 12.0) * r.fraction(), rect.bottom() - 3.0),
+                                Pos2::new(rect.left() + 7.0, rect.bottom() - 6.0),
+                                Pos2::new(rect.left() + 7.0 + (rect.width() - 14.0) * r.fraction(), rect.bottom() - 3.0),
                             );
                             p.rect_filled(bar, CornerRadius::same(1), ACCENT);
                         }
                         // Count badge, inventory style.
                         let n = if self.settings.count_down { r.remaining() } else { r.count };
-                        let badge = if r.done() { stacks::compact(r.count) } else { stacks::compact(n) };
-                        let pos = Pos2::new(rect.right() - 5.0, rect.bottom() - 7.0);
-                        let font = FontId::proportional(15.0);
+                        let badge = if done { stacks::compact(r.count) } else { stacks::compact(n) };
+                        let pos = Pos2::new(rect.right() - 6.0, rect.bottom() - 7.0);
+                        let font = bold(15.0 * scale.clamp(0.9, 1.25));
                         p.text(pos + Vec2::new(1.5, 1.5), Align2::RIGHT_BOTTOM, &badge, font.clone(), Color32::from_black_alpha(220));
-                        p.text(pos, Align2::RIGHT_BOTTOM, &badge, font, if r.done() { WEAK } else { Color32::WHITE });
+                        p.text(pos, Align2::RIGHT_BOTTOM, &badge, font, if done { WEAK } else { Color32::WHITE });
 
                         if resp.clicked() {
                             actions.push(Action::Toggle(r.idx));
@@ -1289,7 +1389,7 @@ impl App {
                                 ui.label(RichText::new(format!("Have: {}", stacks::group(r.have))).size(12.0));
                             }
                             ui.label(RichText::new(detail).size(12.0).color(WEAK));
-                            ui.label(RichText::new("Click to check off · right-click to enter a count").size(11.0).color(WEAK));
+                            ui.label(RichText::new("Click to check off \u{b7} right-click to enter a count").size(11.0).color(WEAK));
                         });
                         resp.context_menu(|ui| self.quick_menu(ui, r, actions));
                     }
@@ -1297,7 +1397,40 @@ impl App {
                 ui.add_space(GAP - ui.spacing().item_spacing.y);
             }
         });
-        fade_scroll_edges(ui, out.inner_rect, out.state.clamped_offset().y, out.content_size.y);
+        let offset = out.state.clamped_offset().y;
+        let view_h = out.inner_rect.height();
+        let pitch = slot + GAP;
+        let first_hidden_row = ((offset + view_h) / pitch).ceil().max(0.0) as usize;
+        let hidden = rows.len().saturating_sub(first_hidden_row * cols);
+        scroll_edge_shadow(ui, out.inner_rect, offset);
+        self.more_below(ui, out.inner_rect, offset, out.content_size.y, hidden);
+    }
+
+    /// A "▼ 9 more below" button over the bottom of the item list whenever
+    /// there is more to scroll to, so a list never looks finished when it isn't.
+    fn more_below(&mut self, ui: &mut egui::Ui, rect: Rect, offset: f32, content_h: f32, hidden: usize) {
+        let below = content_h - offset - rect.height();
+        if below <= 2.0 {
+            return;
+        }
+        let text = if hidden > 0 {
+            format!("\u{25BC}  {} more below", hidden)
+        } else {
+            "\u{25BC}  Scroll for more".to_string()
+        };
+        let galley = ui.painter().layout_no_wrap(text, bold(13.0), TEXT);
+        let size = galley.size() + Vec2::new(30.0, 14.0);
+        let pill = Rect::from_center_size(Pos2::new(rect.center().x, rect.bottom() - size.y / 2.0 - 10.0), size);
+        let resp = ui.interact(pill, Id::unique("more_below"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        let p = ui.painter_at(rect);
+        p.rect_filled(pill.translate(Vec2::new(0.0, 3.0)).expand(2.0), CornerRadius::same(255), Color32::from_black_alpha(110));
+        p.rect_filled(pill, CornerRadius::same(255), if resp.hovered() { ACCENT_DARK } else { Color32::from_rgb(0x2b, 0x3d, 0x27) });
+        p.rect_stroke(pill, CornerRadius::same(255), Stroke::new(1.0, ACCENT), egui::StrokeKind::Inside);
+        p.galley(pill.center() - galley.size() / 2.0, galley, TEXT);
+        if resp.clicked() {
+            let max = (content_h - rect.height()).max(0.0);
+            self.scroll_jump = Some((offset + rect.height() * 0.8).min(max));
+        }
     }
 
     fn quick_menu(&self, ui: &mut egui::Ui, r: &Row, actions: &mut Vec<Action>) {
@@ -1335,17 +1468,30 @@ impl App {
         }
     }
 
-    fn empty_state(&self, ui: &mut egui::Ui) {
+    fn empty_state(&mut self, ui: &mut egui::Ui) {
         ui.vertical_centered(|ui| {
-            ui.add_space(ui.available_height() * 0.3);
-            ui.label(RichText::new("No list open").size(22.0).strong());
-            ui.add_space(6.0);
+            ui.add_space(ui.available_height() * 0.24);
+            let (icon, _) = ui.allocate_exact_size(Vec2::splat(84.0), Sense::hover());
+            ui.painter().rect_filled(icon.expand(10.0), CornerRadius::same(18), PANEL);
+            self.paint_icon(ui, icon, "minecraft:chest", false);
+            ui.add_space(18.0);
+            ui.label(RichText::new("No list open").font(bold(22.0)).color(TEXT));
+            ui.add_space(4.0);
             ui.label(
-                RichText::new("Pick a schematic on the left, click “Open file…”, or drop a .json / .litematic file here.")
+                RichText::new("Drop a .litematic or material list file here, pick a schematic on the left,\nor open a file.")
                     .color(WEAK),
             );
+            ui.add_space(14.0);
+            let btn = egui::Button::new(RichText::new("\u{1F4C2}  Open file\u{2026}").strong().color(Color32::WHITE))
+                .fill(ACCENT_DARK)
+                .min_size(Vec2::new(170.0, 36.0));
+            if ui.add(btn).clicked() {
+                if let Some(p) = rfd::FileDialog::new().add_filter("Material lists", list::EXTENSIONS).pick_file() {
+                    self.open(&p);
+                }
+            }
             if let Some(e) = &self.load_error {
-                ui.add_space(10.0);
+                ui.add_space(12.0);
                 ui.colored_label(Color32::from_rgb(0xff, 0x8a, 0x80), e);
             }
         });
@@ -2157,36 +2303,53 @@ fn screenshot_cmd(out: PathBuf) -> ViewportCommand {
     }))
 }
 
-/// Fades rows out where they scroll under the toolbar (and above the totals
-/// bar), instead of cutting them into a hard sliver that looks like a glitch.
-fn fade_scroll_edges(ui: &egui::Ui, rect: Rect, offset: f32, content_h: f32) {
-    let painter = ui.painter_at(rect.expand2(Vec2::new(0.0, 1.0)));
-    let gradient = |top: f32, h: f32, solid_at_top: bool| {
-        let mut mesh = egui::Mesh::default();
-        let solid = BG;
-        let clear = Color32::from_rgba_premultiplied(0, 0, 0, 0);
-        let (c_top, c_bottom) = if solid_at_top { (solid, clear) } else { (clear, solid) };
-        let r = Rect::from_min_size(Pos2::new(rect.left(), top), Vec2::new(rect.width(), h));
-        mesh.colored_vertex(r.left_top(), c_top);
-        mesh.colored_vertex(r.right_top(), c_top);
-        mesh.colored_vertex(r.right_bottom(), c_bottom);
-        mesh.colored_vertex(r.left_bottom(), c_bottom);
-        mesh.add_triangle(0, 1, 2);
-        mesh.add_triangle(0, 2, 3);
-        painter.add(egui::Shape::mesh(mesh));
-    };
-    if offset > 0.5 {
-        gradient(rect.top(), 18.0_f32.min(offset + 2.0), true);
-        // A soft shadow line under the toolbar while content is scrolled under it.
-        painter.line_segment(
-            [rect.left_top(), rect.right_top()],
-            Stroke::new(1.0, Color32::from_black_alpha(90)),
-        );
+/// A soft shadow under the toolbar while rows are scrolled up under it.
+/// (Nothing at the bottom edge: a half-visible row there shows that the
+/// list goes on.)
+fn scroll_edge_shadow(ui: &egui::Ui, rect: Rect, offset: f32) {
+    if offset <= 0.5 {
+        return;
     }
-    let hidden_below = content_h - offset - rect.height();
-    if hidden_below > 0.5 {
-        gradient(rect.bottom() - 18.0_f32.min(hidden_below + 2.0), 18.0_f32.min(hidden_below + 2.0), false);
+    let painter = ui.painter_at(rect);
+    let mut mesh = egui::Mesh::default();
+    let r = Rect::from_min_size(rect.left_top(), Vec2::new(rect.width(), 12.0));
+    let dark = Color32::from_black_alpha(120);
+    let clear = Color32::TRANSPARENT;
+    mesh.colored_vertex(r.left_top(), dark);
+    mesh.colored_vertex(r.right_top(), dark);
+    mesh.colored_vertex(r.right_bottom(), clear);
+    mesh.colored_vertex(r.left_bottom(), clear);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(egui::Shape::mesh(mesh));
+}
+
+/// A small all-caps heading for sidebar sections.
+fn section_title(ui: &mut egui::Ui, text: &str, count: Option<usize>) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(text).size(11.5).strong().color(WEAK).extra_letter_spacing(0.8));
+        if let Some(n) = count {
+            ui.label(RichText::new(n.to_string()).size(11.5).color(Color32::from_rgb(0x6f, 0x76, 0x80)));
+        }
+    });
+    ui.add_space(2.0);
+}
+
+/// A framed toolbar button that shows when it is switched on.
+fn toolbar_button(label: &str, on: bool) -> egui::Button<'static> {
+    let text = RichText::new(label.to_string()).color(if on { Color32::WHITE } else { TEXT });
+    let mut b = egui::Button::new(text).min_size(Vec2::new(0.0, 30.0));
+    if on {
+        b = b.fill(ACCENT_DARK).stroke(Stroke::new(1.0, ACCENT));
     }
+    b
+}
+
+/// "123 stacks" in the totals bar: the number stands out, the label doesn't.
+fn stat(ui: &mut egui::Ui, value: &str, label: &str) {
+    ui.label(RichText::new(value).font(bold(14.0)).color(TEXT));
+    ui.label(RichText::new(label).size(12.5).color(WEAK));
+    ui.add_space(14.0);
 }
 
 fn paint_check(p: &egui::Painter, rect: Rect, on: bool) {
@@ -2203,13 +2366,32 @@ fn paint_check(p: &egui::Painter, rect: Rect, on: bool) {
     }
 }
 
+/// Joined buttons like a segmented switch: [ List | Grid ].
 fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, value: &mut T, options: &[(T, &str)], dirty: &mut bool) {
-    for (v, label) in options {
-        if ui.add(egui::Button::selectable(*value == *v, *label)).clicked() && *value != *v {
-            *value = *v;
-            *dirty = true;
-        }
-    }
+    // Laid out right to left in the header, so add them in reverse.
+    egui::Frame::new()
+        .fill(Color32::from_rgb(0x12, 0x14, 0x17))
+        .stroke(Stroke::new(1.0, BORDER))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::same(2))
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            // In a right-to-left row the first button added ends up rightmost.
+            let rtl = ui.layout().prefer_right_to_left();
+            let ordered: Vec<&(T, &str)> = if rtl { options.iter().rev().collect() } else { options.iter().collect() };
+            for (v, label) in ordered {
+                let on = *value == *v;
+                let text = RichText::new(*label).color(if on { Color32::WHITE } else { WEAK });
+                let b = egui::Button::new(text)
+                    .fill(if on { ACCENT_DARK } else { Color32::TRANSPARENT })
+                    .stroke(Stroke::NONE)
+                    .min_size(Vec2::new(70.0, 26.0));
+                if ui.add(b).clicked() && !on {
+                    *value = *v;
+                    *dirty = true;
+                }
+            }
+        });
 }
 
 fn walk_dir(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
@@ -2336,6 +2518,16 @@ fn setup_style(ctx: &egui::Context) {
         v.window_corner_radius = CornerRadius::same(10);
         v.menu_corner_radius = CornerRadius::same(8);
         style.spacing.button_padding = Vec2::new(10.0, 5.0);
+        // Scroll bars that are always there when a list is longer than the
+        // window (the default ones hide until you hover them).
+        let mut scroll = egui::style::ScrollStyle::solid();
+        scroll.bar_width = 8.0;
+        scroll.bar_inner_margin = 6.0;
+        scroll.handle_min_length = 24.0;
+        // Only a hint of fading at the edges, so half-visible rows stay visible.
+        scroll.fade.strength = 0.25;
+        scroll.fade.size = 12.0;
+        style.spacing.scroll = scroll;
         style.spacing.item_spacing = Vec2::new(8.0, 6.0);
         style.spacing.interact_size.y = 26.0;
         use egui::TextStyle::*;

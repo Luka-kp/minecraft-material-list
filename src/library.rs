@@ -31,6 +31,8 @@ pub struct LibEntry {
     pub remaining: u64,
     pub entries: usize,
     pub done_entries: usize,
+    /// Item shown as the list's picture in the sidebar (what's needed most).
+    pub thumb: String,
 }
 
 impl LibEntry {
